@@ -61,3 +61,27 @@ TEST(TPRTreeTest, MixedIntersectionQueriesMatchExhaustiveSearch) {
 
     EXPECT_TRUE(tree->isIndexValid());
 }
+
+// 4 * 0.4 rounds down to a minimum of one entry per node, as in the R-tree
+// test TreeWithSmallNodesCanBeEmptiedAndFilledAgain.
+TEST(TPRTreeTest, TreeWithSmallNodesCanBeEmptiedAndFilledAgain) {
+    std::unique_ptr<SpatialIndex::IStorageManager> storage = sidx_test::memoryStorage();
+    SpatialIndex::id_type indexIdentifier;
+    std::unique_ptr<SpatialIndex::ISpatialIndex> tree(
+        SpatialIndex::TPRTree::createNewTPRTree(
+            *storage, 0.4, 4, 4, 2, SpatialIndex::TPRTree::TPRV_RSTAR, 20, indexIdentifier));
+
+    std::map<SpatialIndex::id_type, sidx_test::TprPoint> active;
+
+    for (int round = 0; round < 5; ++round) {
+        for (int id = 0; id < 200; ++id) {
+            const double x = (id * 37) % 211;
+            const double y = (id * 91) % 197;
+            sidx_test::tprInsertData(*tree, active, sidx_test::tprInsert(id, round, x, y, 0.1, -0.1));
+        }
+        for (int id = 0; id < 200; ++id) {
+            sidx_test::tprDeleteData(*tree, active, sidx_test::tprDelete(active[id], round + 0.5));
+        }
+        EXPECT_TRUE(tree->isIndexValid());
+    }
+}
