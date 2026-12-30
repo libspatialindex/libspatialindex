@@ -1076,7 +1076,8 @@ void Node::condenseTree(std::stack<NodePtr>& toReinsert, std::stack<id_type>& pa
 			if (p->m_pIdentifier[child] == m_identifier) break;
 		}
 
-		if (m_children < minimumLoad)
+		// an only child stays, otherwise its parent would be left empty.
+		if (m_children < minimumLoad && p->m_children > 1)
 		{
 			// used space less than the minimum
 			// 1. eliminate node entry from the parent. deleteEntry will fix the parent's MBR.

@@ -396,3 +396,65 @@ TEST(RTreeTest, LinearSplitStaysSafeWhenAggregateAreaOverflows) {
 TEST(RTreeTest, QuadraticSplitStaysSafeWhenAggregateAreaOverflows) {
     insertOverflowingThenOrdinaryPoints(SpatialIndex::RTree::RV_QUADRATIC, 0.4);
 }
+
+static std::vector<std::pair<SpatialIndex::id_type, sidx_test::Rect> > scatteredPoints(int count) {
+    std::vector<std::pair<SpatialIndex::id_type, sidx_test::Rect> > entries;
+    for (int id = 0; id < count; ++id) {
+        const double x = (id * 37) % 211;
+        const double y = (id * 91) % 197;
+        entries.push_back(std::make_pair(id, sidx_test::Rect(x, y, x, y)));
+    }
+    return entries;
+}
+
+// 4 * 0.4 rounds down to a minimum of one entry per node, so index nodes can
+// have a single child. Losing it left an empty index node as the root.
+TEST(RTreeTest, TreeWithSmallNodesCanBeEmptiedAndFilledAgain) {
+    const std::vector<std::pair<SpatialIndex::id_type, sidx_test::Rect> > entries = scatteredPoints(200);
+    const SpatialIndex::RTree::RTreeVariant variants[] = {
+        SpatialIndex::RTree::RV_LINEAR, SpatialIndex::RTree::RV_QUADRATIC, SpatialIndex::RTree::RV_RSTAR};
+
+    for (SpatialIndex::RTree::RTreeVariant variant : variants) {
+        std::unique_ptr<SpatialIndex::IStorageManager> storage = sidx_test::memoryStorage();
+        SpatialIndex::id_type indexIdentifier;
+        std::unique_ptr<SpatialIndex::ISpatialIndex> tree(
+            SpatialIndex::RTree::createNewRTree(*storage, 0.4, 4, 4, 2, variant, indexIdentifier));
+
+        for (int round = 0; round < 5; ++round) {
+            for (const auto& entry : entries) {
+                tree->insertData(0, nullptr, sidx_test::regionFromRect(entry.second), entry.first);
+            }
+            EXPECT_TRUE(tree->isIndexValid());
+            for (const auto& entry : entries) {
+                ASSERT_TRUE(tree->deleteData(sidx_test::regionFromRect(entry.second), entry.first));
+            }
+            EXPECT_TRUE(tree->isIndexValid());
+        }
+    }
+}
+
+TEST(RTreeTest, BulkLoadedTreeWithSmallNodesAcceptsMoreEntries) {
+    std::vector<std::pair<SpatialIndex::id_type, sidx_test::Rect> > entries = scatteredPoints(200);
+    std::vector<std::pair<SpatialIndex::id_type, sidx_test::Rect> > loaded(entries.begin(), entries.begin() + 20);
+
+    // 4 * 0.4 rounds down to one entry per node, 5 * 0.4 to two.
+    for (uint32_t capacity : {4u, 5u}) {
+        sidx_test::RTreeDataStream stream(loaded);
+        std::unique_ptr<SpatialIndex::IStorageManager> storage = sidx_test::memoryStorage();
+        SpatialIndex::id_type indexIdentifier;
+        std::unique_ptr<SpatialIndex::ISpatialIndex> tree(
+            SpatialIndex::RTree::createAndBulkLoadNewRTree(
+                SpatialIndex::RTree::BLM_STR, stream, *storage, 0.4, capacity, capacity, 2,
+                SpatialIndex::RTree::RV_RSTAR, indexIdentifier));
+        EXPECT_TRUE(tree->isIndexValid());
+
+        for (size_t i = loaded.size(); i < entries.size(); ++i) {
+            tree->insertData(0, nullptr, sidx_test::regionFromRect(entries[i].second), entries[i].first);
+        }
+        EXPECT_TRUE(tree->isIndexValid());
+
+        sidx_test::IdVisitor visitor;
+        tree->intersectsWithQuery(sidx_test::regionFromRect(sidx_test::Rect(0.0, 0.0, 300.0, 300.0)), visitor);
+        EXPECT_EQ(entries.size(), visitor.ids.size());
+    }
+}

@@ -332,8 +332,14 @@ void BulkLoader::bulkLoadUsingSTR(
 			"RTree::BulkLoader::bulkLoadUsingSTR: Empty data stream given."
 		);
 
+	// with one entry per node a level would never be smaller than the one below it.
+	bindex = std::max(2u, bindex);
+	bleaf = std::max(1u, bleaf);
+
 	NodePtr n = pTree->readNode(pTree->m_rootID);
 	pTree->deleteNode(n.get());
+	// every level is counted again below.
+	pTree->m_stats.m_nodesInLevel.clear();
 
     std::shared_ptr<ExternalSorter> es = std::shared_ptr<ExternalSorter>(new ExternalSorter(pageSize, numberOfPages));
 
