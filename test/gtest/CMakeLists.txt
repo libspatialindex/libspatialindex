@@ -17,6 +17,7 @@ else()
 endif()
 
 set(SOURCES
+    DiskStorageManager.cpp
     Geometry.cpp
     MVRTree.cpp
     RTree.cpp
