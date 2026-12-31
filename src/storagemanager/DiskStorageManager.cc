@@ -35,12 +35,68 @@
 #define stat _stat64
 #endif
 
+#if defined(_WIN32) && defined(_MSC_VER)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
+
 #include <spatialindex/SpatialIndex.h>
 #include "DiskStorageManager.h"
 #include <spatialindex/tools/Tools.h>
 
 using namespace SpatialIndex;
 using namespace SpatialIndex::StorageManager;
+
+namespace
+{
+#if defined(_WIN32) && defined(_MSC_VER)
+	// File names are UTF-8 on every platform. On Windows the narrow file APIs
+	// use the ANSI code page instead, so convert the name and use the wide
+	// APIs. A name that is not valid UTF-8 is used unchanged, as before.
+	bool Utf8ToWide(const std::string& s, std::wstring& out)
+	{
+		const int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s.c_str(), -1, nullptr, 0);
+		if (n <= 0) return false;
+
+		out.resize(n);
+		MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s.c_str(), -1, &out[0], n);
+		out.resize(n - 1); // drop the terminating null
+		return true;
+	}
+#endif
+
+	bool FileExists(const std::string& name)
+	{
+#if defined(_WIN32) && defined(_MSC_VER)
+		std::wstring wname;
+		if (Utf8ToWide(name, wname))
+		{
+			struct _stat64 wstats;
+			return _wstat64(wname.c_str(), &wstats) == 0;
+		}
+#endif
+		struct stat stats;
+		return stat(name.c_str(), &stats) == 0;
+	}
+
+	void OpenFile(std::fstream& file, const std::string& name, std::ios_base::openmode mode)
+	{
+#if defined(_WIN32) && defined(_MSC_VER)
+		std::wstring wname;
+		if (Utf8ToWide(name, wname))
+		{
+			file.open(wname.c_str(), mode);
+			return;
+		}
+#endif
+		file.open(name.c_str(), mode);
+	}
+}
 
 bool CheckFilesExists(Tools::PropertySet& ps)
 {
@@ -62,22 +118,20 @@ bool CheckFilesExists(Tools::PropertySet& ps)
 	if (dat_name.m_varType != Tools::VT_EMPTY) idx = std::string(dat_name.m_val.pcVal);
 	if (fn.m_varType != Tools::VT_EMPTY) filename = std::string(fn.m_val.pcVal);
 
-	struct stat stats;
-
 	std::ostringstream os;
-	int ret;
+	bool ret;
 	os << filename <<"."<<dat;
 	std::string data_name = os.str();
-	ret = stat(data_name.c_str(), &stats);
+	ret = FileExists(data_name);
 
-	if (ret == 0) bExists = true;
+	if (ret) bExists = true;
 
 	os.str("");
 	os << filename <<"."<<idx;
 	std::string index_name = os.str();
-	ret = stat(index_name.c_str(), &stats);
+	ret = FileExists(index_name);
 
-	if ((ret == 0) && (bExists == true)) bExists = true;
+	if (ret && (bExists == true)) bExists = true;
 
 	return bExists;
 }
@@ -171,8 +225,8 @@ DiskStorageManager::DiskStorageManager(Tools::PropertySet& ps) : m_pageSize(0), 
 		if (bFileExists == true && bOverwrite == false)
 		{
             std::ios_base::openmode mode = std::ios::in | std::ios::out | std::ios::binary;
-			m_indexFile.open(sIndexFile.c_str(), mode);
-			m_dataFile.open(sDataFile.c_str(), mode);
+			OpenFile(m_indexFile, sIndexFile, mode);
+			OpenFile(m_dataFile, sDataFile, mode);
 
 			if (m_indexFile.fail() || m_dataFile.fail())
 				throw Tools::IllegalArgumentException("SpatialIndex::DiskStorageManager: Index/Data file cannot be read/written.");
@@ -180,8 +234,8 @@ DiskStorageManager::DiskStorageManager(Tools::PropertySet& ps) : m_pageSize(0), 
 		else
 		{
             std::ios_base::openmode mode = std::ios::in | std::ios::out | std::ios::binary | std::ios::trunc;
-			m_indexFile.open(sIndexFile.c_str(), mode);
-			m_dataFile.open(sDataFile.c_str(), mode);
+			OpenFile(m_indexFile, sIndexFile, mode);
+			OpenFile(m_dataFile, sDataFile, mode);
 
 			if (m_indexFile.fail() || m_dataFile.fail())
 				throw Tools::IllegalArgumentException("SpatialIndex::DiskStorageManager: Index/Data file cannot be created.");
