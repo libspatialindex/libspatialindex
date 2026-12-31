@@ -61,3 +61,39 @@ TEST(GeometryLineSegmentTest, IntersectsRegions) {
     EXPECT_TRUE(r3.intersectsShape(ls1));
     EXPECT_TRUE(ls1.intersectsShape(r3));
 }
+
+TEST(GeometryLineSegmentTest, IntersectsPointRegions) {
+    const double a[2] = {1.0, 0.0};
+    const double b[2] = {-1.0, 2.0};
+    const double origin[2] = {0.0, 0.0};
+    const double middle[2] = {0.0, 1.0};
+    const SpatialIndex::LineSegment segment(a, b, 2);
+    const SpatialIndex::Region offLine(origin, origin, 2);
+    const SpatialIndex::Region onLine(middle, middle, 2);
+
+    EXPECT_FALSE(segment.intersectsRegion(offLine));
+    EXPECT_FALSE(offLine.intersectsShape(segment));
+    EXPECT_TRUE(segment.intersectsRegion(onLine));
+    EXPECT_TRUE(onLine.intersectsShape(segment));
+}
+
+TEST(GeometryLineSegmentTest, IntersectsZeroLengthSegments) {
+    const double a[2] = {0.0, 0.0};
+    const double b[2] = {1.0, 0.0};
+    const double c[2] = {2.0, 1.0};
+    const double above[2] = {1.0, 1.0};
+    const SpatialIndex::LineSegment first(a, a, 2);
+    const SpatialIndex::LineSegment second(b, b, 2);
+    const SpatialIndex::LineSegment segment(a, b, 2);
+    const SpatialIndex::LineSegment vertical(b, above, 2);
+    const SpatialIndex::Region box(b, c, 2);
+
+    EXPECT_FALSE(first.intersectsShape(box));
+    EXPECT_TRUE(second.intersectsShape(box));
+    EXPECT_FALSE(first.intersectsShape(second));
+    EXPECT_TRUE(first.intersectsShape(SpatialIndex::LineSegment(a, a, 2)));
+    EXPECT_FALSE(first.intersectsShape(vertical));
+    EXPECT_TRUE(vertical.intersectsShape(second));
+    EXPECT_TRUE(first.intersectsShape(segment));
+    EXPECT_TRUE(segment.intersectsShape(second));
+}
