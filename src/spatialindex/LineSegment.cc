@@ -459,6 +459,9 @@ bool LineSegment::between(const SpatialIndex::Point &a, const SpatialIndex::Poin
     pA = a.m_pCoords; pB = b.m_pCoords; pC = c.m_pCoords;
     if ( pA[0] != pB[0] ) { // a & b are not on the same vertical, compare on x axis
         return  between(pA[0], pB[0], pC[0]);
+    } else if ( pA[1] == pB[1] ) {
+        // A zero-length segment is collinear with every point.
+        return pC[0] == pA[0] && pC[1] == pA[1];
     } else { // a & b are a vertical segment, we need to compare on y axis
         return between(pA[1], pB[1], pC[1]);
     }
