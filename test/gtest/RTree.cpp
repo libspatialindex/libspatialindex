@@ -112,6 +112,66 @@ TEST(RTreeTest, NearestNeighborQueriesMatchExhaustiveSearch) {
     EXPECT_TRUE(tree->isIndexValid());
 }
 
+// Ranks entries by a distance looked up from the entry's identifier, the way
+// callers holding the exact geometries outside of the index do (e.g. QGIS).
+class IdentifierDistanceComparator : public SpatialIndex::INearestNeighborComparator {
+public:
+    explicit IdentifierDistanceComparator(
+        const std::map<SpatialIndex::id_type, double>& distances)
+        : dataCalls(0), m_distances(distances) {}
+
+    double getMinimumDistance(
+        const SpatialIndex::IShape& query, const SpatialIndex::IShape& entry) override {
+        return query.getMinimumDistance(entry);
+    }
+
+    double getMinimumDistance(
+        const SpatialIndex::IShape&, const SpatialIndex::IData& data) override {
+        ++dataCalls;
+        return m_distances.at(data.getIdentifier());
+    }
+
+    size_t dataCalls;
+
+private:
+    const std::map<SpatialIndex::id_type, double>& m_distances;
+};
+
+// Regression test for #276: leaf entries must be passed to the comparator as
+// IData, not as their bounding box, or it cannot identify them.
+TEST(RTreeTest, NearestNeighborComparatorReceivesEntryData) {
+    std::unique_ptr<SpatialIndex::IStorageManager> storage = sidx_test::memoryStorage();
+    SpatialIndex::id_type indexIdentifier;
+    std::unique_ptr<SpatialIndex::ISpatialIndex> tree(
+        SpatialIndex::RTree::createNewRTree(
+            *storage, 0.7, 4, 4, 2, SpatialIndex::RTree::RV_RSTAR, indexIdentifier));
+
+    // Every box contains the query point, so all bounding box distances are
+    // zero and only the identifier-based distances can order the results.
+    // There are enough entries for the tree to have internal nodes.
+    const SpatialIndex::id_type count = 20;
+    std::map<SpatialIndex::id_type, double> distances;
+    for (SpatialIndex::id_type id = 0; id < count; ++id) {
+        const double extent = static_cast<double>(id + 1);
+        tree->insertData(
+            0, nullptr,
+            sidx_test::regionFromRect(sidx_test::Rect(-extent, -extent, extent, extent)), id);
+        distances[id] = static_cast<double>(count - id);
+    }
+
+    const double coordinates[2] = {0.0, 0.0};
+    SpatialIndex::Point query(coordinates, 2);
+    IdentifierDistanceComparator comparator(distances);
+    sidx_test::IdVisitor visitor;
+    tree->nearestNeighborQuery(3, query, visitor, comparator);
+
+    EXPECT_GT(comparator.dataCalls, 0u);
+    ASSERT_EQ(3u, visitor.ids.size());
+    EXPECT_EQ(19, visitor.ids[0]);
+    EXPECT_EQ(18, visitor.ids[1]);
+    EXPECT_EQ(17, visitor.ids[2]);
+}
+
 TEST(RTreeTest, MixedIntersectionQueriesMatchExhaustiveSearch) {
     std::unique_ptr<SpatialIndex::IStorageManager> storage = sidx_test::memoryStorage();
     SpatialIndex::id_type indexIdentifier;
